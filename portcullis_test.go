@@ -2,6 +2,7 @@ package portcullis_test
 
 import (
 	"encoding/base64"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -14,16 +15,15 @@ import (
 	"github.com/docker/portcullis"
 )
 
-// TestContainsRecognisesKnownTokens: parity guarantee with the
-// upstream docker/mcp-gateway/pkg/secretsscan tests. Failing this
-// test means we either dropped a rule or broke the keyword pre-filter.
-func TestContainsRecognisesKnownTokens(t *testing.T) {
-	t.Parallel()
+// knownToken is one token shape the catalogue has to detect.
+type knownToken struct {
+	name string
+	text string
+}
 
-	cases := []struct {
-		name string
-		text string
-	}{
+// knownTokens returns a fixture for each of those shapes.
+func knownTokens() []knownToken {
+	return []knownToken{
 		{"github_pat", "ghp_" + strings.Repeat("A", 30) + "0uCPlr"},
 		{"aws_access_key_id", "AKIA" + "RZPUZDIKQEXAMPLE"},
 		{"docker_pat", "dckr_pat_" + "AAAAAAAAAAAAAAAAAAAAAAAAAAA"},
@@ -274,7 +274,15 @@ func TestContainsRecognisesKnownTokens(t *testing.T) {
 				"SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
 		},
 	}
-	for _, tc := range cases {
+}
+
+// TestContainsRecognisesKnownTokens: parity guarantee with the
+// upstream docker/mcp-gateway/pkg/secretsscan tests. Failing this
+// test means we either dropped a rule or broke the keyword pre-filter.
+func TestContainsRecognisesKnownTokens(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range knownTokens() {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			assert.Truef(t, portcullis.Contains(tc.text), "must detect %s", tc.name)
@@ -1161,4 +1169,62 @@ func TestRedactScalesLinearly(t *testing.T) {
 	assert.Lessf(t, ratio, float64(growthCeiling),
 		"Redact must not be quadratic: 16× input took %.1f× the time (small=%v, large=%v)",
 		ratio, dSmall, dLarge)
+}
+
+// TestRulesScaleLinearly is the catalogue-wide counterpart of
+// [TestRedactScalesLinearly]. It repeats every fixture of
+// [knownTokens] in the arrangements most likely to send a rule back
+// over input it has already read, and expects the cost to follow the
+// size. That takes the better part of a minute, so the sweep only
+// runs on request:
+//
+//	PORTCULLIS_SCALING=1 go test -run '^TestRulesScaleLinearly$' .
+func TestRulesScaleLinearly(t *testing.T) {
+	if os.Getenv("PORTCULLIS_SCALING") == "" {
+		t.Skip("set PORTCULLIS_SCALING=1 to run the catalogue-wide scaling sweep")
+	}
+
+	fill := func(unit string, size int) string {
+		return strings.Repeat(unit, size/len(unit)+1)[:size]
+	}
+	arrangements := []struct {
+		name  string
+		build func(token string, size int) string
+	}{
+		{"one per line", func(token string, size int) string { return fill(token+"\n", size) }},
+		{"glued together", fill},
+		{"cut short, one per line", func(token string, size int) string { return fill(token[:2*len(token)/3]+"\n", size) }},
+		{"cut short, glued together", func(token string, size int) string { return fill(token[:len(token)/2], size) }},
+		{"glued together after a cut one", func(token string, size int) string { return token[:len(token)/2] + fill(token, size) }},
+		{"ahead of a long run", func(token string, size int) string { return token + fill(token[len(token)-1:], size) }},
+		{"behind a long run", func(token string, size int) string { return fill(token[:1], size) + token }},
+	}
+	measure := func(text string) time.Duration {
+		best := time.Duration(math.MaxInt64)
+		for range 3 {
+			start := time.Now()
+			_ = portcullis.Find(text)
+			best = min(best, time.Since(start))
+		}
+		return best
+	}
+
+	// 8× apart, and both past the length under which regexp matches
+	// short inputs another way.
+	const small, large = 32 << 10, 256 << 10
+	// Linear is 8× and quadratic 64×.
+	const growthCeiling = 24
+
+	for _, tc := range knownTokens() {
+		for _, a := range arrangements {
+			dSmall, dLarge := measure(a.build(tc.text, small)), measure(a.build(tc.text, large))
+			if dSmall == 0 {
+				t.Skip("clock too coarse to measure small input")
+			}
+			ratio := float64(dLarge) / float64(dSmall)
+			assert.Lessf(t, ratio, float64(growthCeiling),
+				"%s, %s: 8× input took %.1f× the time (small=%v, large=%v)",
+				tc.name, a.name, ratio, dSmall, dLarge)
+		}
+	}
 }

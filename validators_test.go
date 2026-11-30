@@ -2,8 +2,12 @@ package portcullis
 
 import (
 	"encoding/base64"
+	"encoding/json"
+	"math"
+	"math/rand"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -140,6 +144,155 @@ func TestInvalidDockerConfigSecret(t *testing.T) {
 
 	assert.False(t, validDockerConfigSecret("eyJub3QiOiJkb2NrZXIgY29uZmlnIn0="))
 	assert.False(t, validDockerConfigSecret("ew=="))
+}
+
+// TestDockerConfigSecretScalesLinearly guards against the validator
+// turning quadratic on a config it has to reject: one long registry
+// name over many `auth` values of the wrong type. encoding/json
+// carries on after each of them and builds the path to it, registry
+// name included, so a config decoded in one go costs the two
+// multiplied together.
+func TestDockerConfigSecretScalesLinearly(t *testing.T) {
+	t.Parallel()
+
+	// Half the config goes to the registry name, half to the values.
+	token := func(size int) string {
+		auths := strings.TrimSuffix(strings.Repeat(`"auth":1,`, size/18), ",")
+		config := `{"auths":{"` + strings.Repeat("a", size/2) + `":{` + auths + `}}}`
+		return base64.StdEncoding.EncodeToString([]byte(config))
+	}
+	measure := func(token string, iters int) time.Duration {
+		best := time.Duration(math.MaxInt64)
+		for range 3 {
+			start := time.Now()
+			for range iters {
+				assert.False(t, validDockerConfigSecret(token))
+			}
+			best = min(best, time.Since(start)/time.Duration(iters))
+		}
+		return best
+	}
+
+	// 16× apart. The small config is timed over as many runs as it
+	// takes to do the work of the large one.
+	dSmall := measure(token(4<<10), 16)
+	dLarge := measure(token(64<<10), 1)
+
+	// Linear is 16× and quadratic 256×: the ceiling leaves room on
+	// both sides for a loaded host.
+	const growthCeiling = 64
+	if dSmall == 0 {
+		t.Skip("clock too coarse to measure small config")
+	}
+	ratio := float64(dLarge) / float64(dSmall)
+	assert.Lessf(t, ratio, float64(growthCeiling),
+		"validDockerConfigSecret must not be quadratic: 16× config took %.1f× the time (small=%v, large=%v)",
+		ratio, dSmall, dLarge)
+}
+
+// referenceDockerConfigSecret decodes the config in one go, as the
+// definition [validDockerConfigSecret] has to agree with.
+func referenceDockerConfigSecret(token string) bool {
+	decoded, err := base64.StdEncoding.DecodeString(token)
+	if err != nil {
+		return false
+	}
+	var cfg struct {
+		Auths map[string]struct {
+			Auth string `json:"auth"`
+		} `json:"auths"`
+	}
+	if err := json.Unmarshal(decoded, &cfg); err != nil || len(cfg.Auths) == 0 {
+		return false
+	}
+	for registry, auth := range cfg.Auths {
+		if registry == "" || auth.Auth == "" {
+			return false
+		}
+		if _, err := base64.StdEncoding.DecodeString(auth.Auth); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+func FuzzDockerConfigSecret(f *testing.F) {
+	for _, config := range []string{
+		"", `null`, `[]`, `{}`, `{"auths":null}`, `{"auths":[]}`, `{"auths":{}}`,
+		`{"auths":{"https://index.docker.io/v1/":{"auth":"dXNlcjpwYXNz"}}}`,
+		`{"AUTHS":{"r":{"Auth":"eA=="}}}`,
+		`{"auths":{"r":{"auth":"eA=="}}} trailing`,
+		`{"auths":{"":{"auth":"eA=="}}}`,
+		`{"auths":{"r":{}}}`, `{"auths":{"r":null}}`, `{"auths":{"r":1}}`,
+		`{"auths":{"r":{"auth":""}}}`, `{"auths":{"r":{"auth":"?"}}}`,
+		`{"auths":{"r":{"auth":1}}}`, `{"auths":{"r":{"auth":null}}}`,
+		`{"auths":{"r":{"auth":1,"auth":"eA=="}}}`,
+		`{"auths":{"r":{"auth":"eA==","auth":1}}}`,
+		`{"auths":{"r":{"auth":"eA==","auth":null}}}`,
+		`{"auths":{"r":{"auth":"eA==","x":{"auth":1}}}}`,
+		`{"auths":{"r":{"auth":1},"r":{"auth":"eA=="}}}`,
+		`{"auths":{"r":{"auth":"eA=="},"r":null}}`,
+		`{"auths":{"r":{"auth":"eA=="},"r":{}}}`,
+		`{"auths":{"r":{"auth":"eA=="}},"auths":{"s":{"auth":1}}}`,
+		`{"auths":{"r":{"auth":"eA=="}},"auths":{"s":{"auth":"eQ=="}}}`,
+	} {
+		f.Add(config)
+	}
+	f.Fuzz(func(t *testing.T, config string) {
+		token := base64.StdEncoding.EncodeToString([]byte(config))
+		assert.Equal(t, referenceDockerConfigSecret(token), validDockerConfigSecret(token), "config %q", config)
+	})
+}
+
+// TestDockerConfigSecretMatchesReference feeds [validDockerConfigSecret]
+// configs whose members are repeated, null, of the wrong type or
+// spelled in another case: the ones where decoding an entry on its
+// own could part ways with decoding the config in one go.
+func TestDockerConfigSecretMatchesReference(t *testing.T) {
+	t.Parallel()
+
+	rng := rand.New(rand.NewSource(1))
+	pick := func(options ...string) string { return options[rng.Intn(len(options))] }
+	object := func(member func() string) string {
+		members := make([]string, rng.Intn(4))
+		for i := range members {
+			members[i] = member()
+		}
+		return "{" + strings.Join(members, ",") + "}"
+	}
+	value := func() string {
+		return pick(`"dXNlcjpwYXNz"`, `"eA=="`, `"eA=="`, `"?"`, `""`, `1`, `null`, `true`, `[]`, `{}`, `{"auth":"eA=="}`)
+	}
+	entry := func() string {
+		if rng.Intn(6) == 0 {
+			return value()
+		}
+		return object(func() string { return `"` + pick("auth", "auth", "auth", "Auth", "AUTH", "x") + `":` + value() })
+	}
+	auths := func() string {
+		if rng.Intn(8) == 0 {
+			return value()
+		}
+		return object(func() string { return `"` + pick("r", "r", "s", "") + `":` + entry() })
+	}
+
+	const configs = 20_000
+	valid := 0
+	for range configs {
+		config := object(func() string { return `"` + pick("auths", "auths", "auths", "AUTHS", "x") + `":` + auths() })
+		token := base64.StdEncoding.EncodeToString([]byte(config))
+		want := referenceDockerConfigSecret(token)
+		if got := validDockerConfigSecret(token); got != want {
+			t.Fatalf("config %s: want %t, got %t", config, want, got)
+		}
+		if want {
+			valid++
+		}
+	}
+	// Both outcomes have to be well represented for the comparison
+	// to mean anything.
+	assert.Greater(t, valid, configs/200)
+	assert.Less(t, valid, configs/2)
 }
 
 func TestValidCloudflareAPIKey(t *testing.T) {
