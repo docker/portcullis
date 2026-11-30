@@ -199,9 +199,7 @@ func validDockerConfigSecret(token string) bool {
 		return false
 	}
 	var cfg struct {
-		Auths map[string]struct {
-			Auth string `json:"auth"`
-		} `json:"auths"`
+		Auths map[string]dockerAuthEntry `json:"auths"`
 	}
 	if err := json.Unmarshal(decoded, &cfg); err != nil || len(cfg.Auths) == 0 {
 		return false
@@ -215,6 +213,22 @@ func validDockerConfigSecret(token string) bool {
 		}
 	}
 	return true
+}
+
+// dockerAuthEntry is the entry of one registry in a Docker config.
+type dockerAuthEntry struct {
+	Auth string `json:"auth"`
+}
+
+// UnmarshalJSON decodes the entry as a document of its own.
+// encoding/json carries on after a value of the wrong type and
+// builds the path to each one. Decoded along with the whole config,
+// that path spells out the registry name, so a long name over many
+// such `auth` values takes quadratic time to reject. On its own, the
+// entry has no name above it.
+func (e *dockerAuthEntry) UnmarshalJSON(data []byte) error {
+	type plain dockerAuthEntry
+	return json.Unmarshal(data, (*plain)(e))
 }
 
 func validCloudflareAPIKey(token string) bool {
