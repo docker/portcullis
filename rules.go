@@ -1988,15 +1988,13 @@ func rules() []rule {
 			shape:      shapeCard,
 		},
 		{
-			// iban. Mirrors memclaw's IBAN detector: broad ISO 13616
-			// shape with optional single spaces (never a newline, which
-			// would let a match run into the next line), gated by the
-			// registered country code and length and the official mod-97
+			// iban. Allow a space or tab between groups, but never a
+			// line break. Check the registered country length and mod-97
 			// checksum to avoid flagging arbitrary account-like strings.
 			// Both cases are spelled out rather than folded with `(?i)`,
 			// which would also let `ſ` and the Kelvin sign in as letters,
 			// past the ASCII ones [shapeIBAN] looks for.
-			expression: `(?P<secret>\b[A-Za-z]{2}\d{2}(?:[ ]?[A-Za-z0-9]{4}){2,7}(?:[ ]?[A-Za-z0-9]{1,3})?\b)`,
+			expression: `(?P<secret>\b[A-Za-z]{2}\d{2}(?:[\t ]?[A-Za-z0-9]{4}){2,7}(?:[\t ]?[A-Za-z0-9]{1,3})?\b)`,
 			validator:  validIBAN,
 			shape:      shapeIBAN,
 		},

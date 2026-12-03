@@ -269,16 +269,15 @@ func validLuhn(value string) bool {
 	return digits >= 13 && total%10 == 0
 }
 
-// ibanLengths maps an ISO 3166 country code to the total IBAN length the
-// ISO 13616 registry defines for it. The mod-97 checksum alone passes one
-// random string in 97, so a 4-character-grouped hex ID (a UUID tail, say)
-// would otherwise read as an IBAN about once per hundred tries.
+// ibanLengths maps IBAN prefixes to their lengths in the SWIFT IBAN
+// Registry (release 101). Territories covered by another
+// country's prefix use that prefix, not their own country code.
 var ibanLengths = map[string]int{
 	"AD": 24, "AE": 23, "AL": 28, "AT": 20, "AZ": 28, "BA": 20, "BE": 16,
 	"BG": 22, "BH": 22, "BI": 27, "BR": 29, "BY": 28, "CH": 21, "CR": 22,
 	"CY": 28, "CZ": 24, "DE": 22, "DJ": 27, "DK": 18, "DO": 28, "EE": 20,
 	"EG": 29, "ES": 24, "FI": 18, "FK": 18, "FO": 18, "FR": 27, "GB": 22,
-	"GE": 22, "GI": 23, "GL": 18, "GR": 27, "GT": 28, "HR": 21, "HU": 28,
+	"GE": 22, "GI": 23, "GL": 18, "GR": 27, "GT": 28, "HN": 28, "HR": 21, "HU": 28,
 	"IE": 22, "IL": 23, "IQ": 23, "IS": 26, "IT": 27, "JO": 30, "KW": 30,
 	"KZ": 20, "LB": 28, "LC": 32, "LI": 21, "LT": 20, "LU": 20, "LV": 21,
 	"LY": 25, "MC": 27, "MD": 24, "ME": 22, "MK": 19, "MN": 20, "MR": 27,
