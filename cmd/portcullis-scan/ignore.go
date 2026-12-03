@@ -37,8 +37,7 @@ func newIgnoreMatcher(patterns []string) (*ignoreMatcher, error) {
 		if p == "" {
 			continue
 		}
-		dirOnly := strings.HasSuffix(p, "/")
-		p = strings.TrimSuffix(p, "/")
+		p, dirOnly := strings.CutSuffix(p, "/")
 		// A leading "/" anchors a pattern even when it has no other
 		// separator: "/build" is the root's build, not every build
 		// in the tree.
@@ -137,14 +136,4 @@ func compileGlob(pattern string) (*regexp.Regexp, error) {
 	}
 	b.WriteString("$")
 	return regexp.Compile(b.String())
-}
-
-// stringSliceFlag collects repeated -flag VALUE invocations.
-type stringSliceFlag []string
-
-func (s *stringSliceFlag) String() string { return strings.Join(*s, ",") }
-
-func (s *stringSliceFlag) Set(v string) error {
-	*s = append(*s, v)
-	return nil
 }
