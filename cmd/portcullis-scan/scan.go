@@ -50,13 +50,9 @@ func scan(root string, maxSize int64, workers int, scanBinary bool, ignore *igno
 		seq  int
 		path string
 	}
-	type result struct {
-		seq int
-		buf []byte // nil when the file produced no matches
-	}
 
 	jobs := make(chan job, workers*4)
-	results := make(chan result, workers*4)
+	results := make(chan fileResult, workers*4)
 
 	// Files that could not be read are logged and counted; a
 	// non-zero count fails the scan so a permission problem can't
@@ -75,7 +71,7 @@ func scan(root string, maxSize int64, workers int, scanBinary bool, ignore *igno
 				if err != nil {
 					reportReadError(j.path, err)
 				}
-				results <- result{seq: j.seq, buf: buf}
+				results <- fileResult{seq: j.seq, buf: buf}
 			}
 		})
 	}
@@ -121,12 +117,32 @@ func scan(root string, maxSize int64, workers int, scanBinary bool, ignore *igno
 		close(results)
 	}()
 
-	// Collector: emit chunks in walker (sequence) order. Out-of-order
-	// results are stashed in a small reorder buffer keyed by seq;
-	// each contiguous run is flushed as soon as the missing prefix
-	// arrives. On a write error we keep draining results — returning
-	// early would leave the walker and workers blocked on full
-	// channels — and report the first error once everything exits.
+	found, writeErr := writeOrderedResults(out, results)
+	walkErr := <-walkErrCh
+	if writeErr != nil {
+		return found, writeErr
+	}
+	if walkErr != nil {
+		return found, walkErr
+	}
+	if count := readErrs.Load(); count > 0 {
+		return found, fmt.Errorf("%d file(s) could not be read", count)
+	}
+	return found, nil
+}
+
+type fileResult struct {
+	seq int
+	buf []byte // nil when the file produced no matches
+}
+
+// writeOrderedResults emits chunks in walker (sequence) order. Out-of-order
+// results are stashed in a small reorder buffer keyed by seq;
+// each contiguous run is flushed as soon as the missing prefix
+// arrives. On a write error we keep draining results — returning
+// early would leave the walker and workers blocked on full
+// channels — and report the first error once everything exits.
+func writeOrderedResults(out io.Writer, results <-chan fileResult) (bool, error) {
 	pending := make(map[int][]byte)
 	nextSeq := 0
 	var found bool
@@ -160,17 +176,7 @@ func scan(root string, maxSize int64, workers int, scanBinary bool, ignore *igno
 			nextSeq++
 		}
 	}
-	walkErr := <-walkErrCh
-	if writeErr != nil {
-		return found, writeErr
-	}
-	if walkErr != nil {
-		return found, walkErr
-	}
-	if count := readErrs.Load(); count > 0 {
-		return found, fmt.Errorf("%d file(s) could not be read", count)
-	}
-	return found, nil
+	return found, writeErr
 }
 
 // syncWriter serializes writes to an io.Writer shared by several
