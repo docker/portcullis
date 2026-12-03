@@ -42,7 +42,7 @@ type rule struct {
 	// shape is a cheap necessary condition for keywordless rules,
 	// which the AC pre-filter can't gate. When set, the rule's regex
 	// only runs on inputs where [scanShapes] finds that shape; it
-	// must never be missing from an input the regex would match.
+	// must never be missing from an input the rule finds a secret in.
 	// Ignored for rules that carry keywords.
 	shape shapes
 }
@@ -1987,9 +1987,13 @@ func rules() []rule {
 			// credit-card-number. Mirrors memclaw's PCI detector: match
 			// common issuer prefixes with optional spaces / dashes, then
 			// require a valid Luhn checksum so ordinary 13-19 digit IDs do
-			// not get redacted as cards.
-			expression: `(?P<secret>\b(?:4\d{3}|5[1-5]\d{2}|2[2-7]\d{2}|3[47]\d{2}|6(?:011|5\d{2})|3(?:0[0-5]|[68]\d)\d)(?:[-\s]?\d){9,15}\b)`,
-			validator:  validLuhn,
+			// not get redacted as cards. The expression only matches the
+			// issuer prefix and [cardExtent] finds where the number ends:
+			// an expression greedy enough for 19 digits runs on into the
+			// digits that follow a shorter number (a CVV, an expiry date)
+			// and the checksum then rejects the lot.
+			expression: `\b(?:4\d{3}|5[1-5]\d{2}|2[2-7]\d{2}|3[47]\d{2}|6(?:011|5\d{2})|3(?:0[0-5]|[68]\d)\d)`,
+			extent:     cardExtent,
 			shape:      shapeCard,
 		},
 		{
