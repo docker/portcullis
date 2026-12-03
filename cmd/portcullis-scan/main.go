@@ -73,8 +73,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	maxSize := flags.Int64("max-size", defaultMaxSize, "skip files larger than this many bytes (0 disables the limit)")
 	workers := flags.Int("workers", runtime.GOMAXPROCS(0), "parallel worker count")
 	scanBinary := flags.Bool("binary", false, "also scan binary files (NUL byte in first 8 KiB)")
-	var ignore stringSliceFlag
-	flags.Var(&ignore, "ignore", "glob pattern to skip (repeatable); e.g. '*_test.go' or 'vendor/**'")
+	var ignore []string
+	flags.Func("ignore", "glob pattern to skip (repeatable); e.g. '*_test.go' or 'vendor/**'", func(pattern string) error {
+		ignore = append(ignore, pattern)
+		return nil
+	})
 
 	if err := flags.Parse(args); err != nil {
 		return exitInvalid
