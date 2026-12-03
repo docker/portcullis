@@ -136,7 +136,7 @@ func Contains(text string) bool {
 	// MatchString can't tell a secret from the marker a previous
 	// Redact left in its place, so that shortcut is reserved for
 	// marker-free input.
-	markers := strings.Count(text, Marker)
+	redacted := strings.Contains(text, Marker)
 	var seen lazyShapes
 	for i := range rs.rules {
 		r := &rs.rules[i]
@@ -145,22 +145,30 @@ func Contains(text string) bool {
 		}
 		compiled := r.compile()
 		unchecked := compiled.extent == nil && compiled.validator == nil
-		if unchecked && markers == 0 {
+		if unchecked && !redacted {
 			if compiled.re.MatchString(text) {
 				return true
 			}
 			continue
+		}
+		// The first match settles it more often than not, so look at
+		// it before collecting the others.
+		first := compiled.re.FindStringSubmatchIndex(text)
+		if first == nil {
+			continue
+		}
+		if compiled.isSecret(text, first) {
+			return true
 		}
 		// An extent or a validator can reject any number of matches.
 		// Without them only markers are rejected, one match per marker
 		// at most, so the match after those settles it.
 		limit := -1
 		if unchecked {
-			limit = markers + 1
+			limit = strings.Count(text, Marker) + 1
 		}
-		for _, m := range compiled.re.FindAllStringSubmatchIndex(text, limit) {
-			s, e := compiled.span(text, m)
-			if e > s && compiled.accepts(text[s:e]) {
+		for _, m := range compiled.re.FindAllStringSubmatchIndex(text, limit)[1:] {
+			if compiled.isSecret(text, m) {
 				return true
 			}
 		}
