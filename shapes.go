@@ -12,8 +12,8 @@ type shapes uint8
 const (
 	// shapeCard gates the card rule: a card number has at least 13
 	// digits (a 4-digit issuer group plus 9+ more) in a run where
-	// consecutive digits are split by at most one byte of the [-\s]
-	// separators [cardExtent] allows.
+	// consecutive digits are split by at most one of the separators
+	// [cardExtent] allows: a byte of [-\s], or a CRLF.
 	shapeCard shapes = 1 << iota
 	// shapeSSN gates the SSN rule: its regex is 9 digits split by at
 	// most single '-'/' ' separators.
@@ -40,10 +40,10 @@ func scanShapes(text string) (found shapes) {
 			isASCIILetter(text[i-1]) && isASCIILetter(text[i-2]) {
 			found |= shapeIBAN
 		}
-		// Count the digits that at most one separator byte splits
-		// from the previous one. '-' and ' ' separate for both rules;
-		// the rest of ASCII whitespace only does for cards, so it
-		// starts the SSN count over.
+		// Count the digits that at most one separator splits from
+		// the previous one. '-' and ' ' separate for both rules; the
+		// rest of ASCII whitespace, and a CRLF as a whole, only does
+		// for cards, so it starts the SSN count over.
 		card, ssn := 0, 0
 		for i < len(text) && isASCIIDigit(text[i]) {
 			card++
@@ -61,6 +61,9 @@ func scanShapes(text string) (found shapes) {
 					i++
 				case '\t', '\n', '\r', '\v', '\f':
 					ssn = 0
+					if text[i] == '\r' && i+1 < len(text) && text[i+1] == '\n' {
+						i++
+					}
 					i++
 				}
 			}

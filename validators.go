@@ -269,14 +269,28 @@ func validLuhn(value string) bool {
 	return digits >= 13 && total%10 == 0
 }
 
+// separatorLen returns the length of the separator that s starts with,
+// 0 if there is none: one of the bytes in seps, or a CRLF, which is a
+// single line break.
+func separatorLen(s, seps string) int {
+	switch {
+	case strings.HasPrefix(s, "\r\n"):
+		return 2
+	case s != "" && strings.IndexByte(seps, s[0]) >= 0:
+		return 1
+	default:
+		return 0
+	}
+}
+
 // cardExtent returns the length of the card number that s starts with,
 // 0 if there is none. After the issuer's four digits, each digit may
-// follow one dash or whitespace byte, and the number ends on a word
-// boundary. The longest such run of 13 to 19 digits is the first
-// candidate. When it fails its checksum, more digits may simply follow
-// the number (a CVV, an expiry date, the count that opens the next
-// line), so shorter runs get their turn, at the lengths the issuer
-// uses.
+// follow one separator (a dash, a whitespace byte or a CRLF), and the
+// number ends on a word boundary. The longest such run of 13 to 19
+// digits is the first candidate. When it fails its checksum, more
+// digits may simply follow the number (a CVV, an expiry date, the
+// count that opens the next line), so shorter runs get their turn, at
+// the lengths the issuer uses.
 func cardExtent(s string) int {
 	const minDigits, maxDigits = 13, 19
 	// ends[n] is where a run of n digits ends, if on a word boundary.
@@ -284,8 +298,8 @@ func cardExtent(s string) int {
 	end := 0
 	for n := 1; n <= maxDigits; n++ {
 		next := end
-		if n > 4 && next < len(s) && strings.IndexByte("- \t\n\f\r", s[next]) >= 0 {
-			next++
+		if n > 4 {
+			next += separatorLen(s[next:], "- \t\n\f\r")
 		}
 		if next == len(s) || !isASCIIDigit(s[next]) {
 			break
@@ -363,15 +377,8 @@ func ibanExtent(s string) int {
 	}
 	end := 0
 	for n := range want {
-		if n > 0 && n%4 == 0 && end < len(s) {
-			switch s[end] {
-			case ' ', '\t', '\n':
-				end++
-			case '\r':
-				if end+1 < len(s) && s[end+1] == '\n' {
-					end += 2
-				}
-			}
+		if n > 0 && n%4 == 0 {
+			end += separatorLen(s[end:], " \t\n")
 		}
 		if end == len(s) || !isASCIIAlnum(s[end]) {
 			return 0
