@@ -96,8 +96,8 @@ func TestScanShapesMatchesReference(t *testing.T) {
 }
 
 // TestShapesAreNecessaryForTheirRules checks the claim every shape
-// rests on: an input its rule's regex matches always has the shape.
-// A gate stricter than the regex would drop matches, and do so
+// rests on: an input its rule finds a span in always has the shape.
+// A gate stricter than the rule would drop matches, and do so
 // depending on what else the input happens to contain.
 func TestShapesAreNecessaryForTheirRules(t *testing.T) {
 	t.Parallel()
@@ -122,8 +122,11 @@ func TestShapesAreNecessaryForTheirRules(t *testing.T) {
 			if r.shape == 0 || found&r.shape != 0 {
 				continue
 			}
-			if loc := r.compile().re.FindStringIndex(text); loc != nil {
-				t.Fatalf("rule %d matches %q in %q, which lacks the rule's shape", i, text[loc[0]:loc[1]], text)
+			compiled := r.compile()
+			for _, m := range compiled.re.FindAllStringSubmatchIndex(text, -1) {
+				if s, e := compiled.span(text, m); e > s {
+					t.Fatalf("rule %d finds %q in %q, which lacks the rule's shape", i, text[s:e], text)
+				}
 			}
 		}
 	}

@@ -3,17 +3,17 @@ package portcullis
 // The keywordless PII rules (credit card, IBAN, SSN) can't hide
 // behind the Aho–Corasick keyword pre-filter, so without a cheap gate
 // their expensive regexes would run over every clean input. Each
-// shape below is a necessary condition for its rule's regex to
-// match — it may show up in inputs the regex ultimately rejects, but
-// it is never missing from an input the regex would accept — so clean
+// shape below is a necessary condition for its rule to find a
+// secret — it may show up in inputs the rule ultimately rejects, but
+// it is never missing from an input the rule would accept — so clean
 // prose (which has no long digit runs) skips the regex entirely.
 type shapes uint8
 
 const (
-	// shapeCard gates the card rule: its regex consumes at least 13
+	// shapeCard gates the card rule: a card number has at least 13
 	// digits (a 4-digit issuer group plus 9+ more) in a run where
-	// consecutive digits are split by at most one byte of its [-\s]
-	// separator class.
+	// consecutive digits are split by at most one byte of the [-\s]
+	// separators [cardExtent] allows.
 	shapeCard shapes = 1 << iota
 	// shapeSSN gates the SSN rule: its regex is 9 digits split by at
 	// most single '-'/' ' separators.
@@ -97,4 +97,9 @@ func isASCIILetter(c byte) bool {
 
 func isASCIIAlnum(c byte) bool {
 	return isASCIIDigit(c) || isASCIILetter(c)
+}
+
+// isWordByte reports whether c is a word character, as `\b` has it.
+func isWordByte(c byte) bool {
+	return isASCIIAlnum(c) || c == '_'
 }

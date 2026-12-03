@@ -269,6 +269,65 @@ func validLuhn(value string) bool {
 	return digits >= 13 && total%10 == 0
 }
 
+// cardExtent returns the length of the card number that s starts with,
+// 0 if there is none. After the issuer's four digits, each digit may
+// follow one dash or whitespace byte, and the number ends on a word
+// boundary. The longest such run of 13 to 19 digits is the first
+// candidate. When it fails its checksum, more digits may simply follow
+// the number (a CVV, an expiry date, the count that opens the next
+// line), so shorter runs get their turn, at the lengths the issuer
+// uses.
+func cardExtent(s string) int {
+	const minDigits, maxDigits = 13, 19
+	// ends[n] is where a run of n digits ends, if on a word boundary.
+	var ends [maxDigits + 1]int
+	end := 0
+	for n := 1; n <= maxDigits; n++ {
+		next := end
+		if n > 4 && next < len(s) && strings.IndexByte("- \t\n\f\r", s[next]) >= 0 {
+			next++
+		}
+		if next == len(s) || !isASCIIDigit(s[next]) {
+			break
+		}
+		end = next + 1
+		if end == len(s) || !isWordByte(s[end]) {
+			ends[n] = end
+		}
+	}
+	longest := true
+	for n := maxDigits; n >= minDigits; n-- {
+		if ends[n] == 0 {
+			continue
+		}
+		if (longest || issuerUsesLength(s, n)) && validLuhn(s[:ends[n]]) {
+			return ends[n]
+		}
+		longest = false
+	}
+	return 0
+}
+
+// issuerUsesLength reports whether the issuer that the first digits of
+// the card number s stand for has numbers of n digits: Visa 13, 16 or
+// 19, Mastercard 16, American Express 15, Diners Club 14 to 19, and 16
+// to 19 for Discover and for the 2-series that Mastercard shares with
+// Mir.
+func issuerUsesLength(s string, n int) bool {
+	switch {
+	case s[0] == '4':
+		return n == 13 || n == 16 || n == 19
+	case s[0] == '5':
+		return n == 16
+	case s[0] == '3' && (s[1] == '4' || s[1] == '7'):
+		return n == 15
+	case s[0] == '3':
+		return n >= 14
+	default:
+		return n >= 16
+	}
+}
+
 // ibanLengths maps IBAN prefixes to their lengths in the SWIFT IBAN
 // Registry (release 101). Territories covered by another
 // country's prefix use that prefix, not their own country code.
@@ -314,7 +373,7 @@ func ibanExtent(s string) int {
 		}
 		end++
 	}
-	if end < len(s) && (isASCIIAlnum(s[end]) || s[end] == '_') {
+	if end < len(s) && isWordByte(s[end]) {
 		return 0
 	}
 	return end
