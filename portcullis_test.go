@@ -346,6 +346,82 @@ func TestPIIRedactorsRejectInvalidChecksumsAndRanges(t *testing.T) {
 	}
 }
 
+// TestRedactCoversWholeIBAN pins where an IBAN starts and ends: it is
+// redacted whole in the forms it is written in, and what follows it
+// is left alone.
+func TestRedactCoversWholeIBAN(t *testing.T) {
+	t.Parallel()
+
+	const marker = portcullis.Marker
+	cases := []struct {
+		name, in, want string
+	}{
+		{"compact", "GB82WEST12345698765432", marker},
+		{"lower_case", "gb82 west 1234 5698 7654 32", marker},
+		{"tabs", "GB82\tWEST\t1234\t5698\t7654\t32", marker},
+		{"wrapped", "IBAN: GB82 WEST 1234\n5698 7654 32\nnext line", "IBAN: " + marker + "\nnext line"},
+		{"wrapped_crlf", "IBAN: GB82 WEST 1234\r\n5698 7654 32\r\nnext line", "IBAN: " + marker + "\r\nnext line"},
+		// Norway's 15 characters end on a group of three.
+		{"short_last_group", "NO93 8601 1117 947 1234", marker + " 1234"},
+		{"then_a_word", "GB82 WEST 1234 5698 7654 32 thanks", marker + " thanks"},
+		{"then_a_field", "GB82 WEST 1234 5698 7654 32\tACME Ltd", marker + "\tACME Ltd"},
+		{"adjacent_columns", "GB82 WEST 1234 5698 7654 32\tDE89 3704 0044 0532 0130 00", marker + "\t" + marker},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.want, portcullis.Redact(tc.in))
+		})
+	}
+
+	for _, in := range []string{
+		"GB82 WEST 12\n34 5698 7654 32", // line break inside a group.
+		"GB82 WEST 1234 5698 7654 32x",  // runs on into a longer word.
+		"xGB82 WEST 1234 5698 7654 32",  // starts inside a word.
+	} {
+		assert.Equalf(t, in, portcullis.Redact(in), "not an IBAN, must pass through: %q", in)
+	}
+}
+
+// TestRedactCoversWholeCardNumber pins where a card number ends: at
+// the length its issuer uses when more digits follow, and across a
+// line break.
+func TestRedactCoversWholeCardNumber(t *testing.T) {
+	t.Parallel()
+
+	const marker = portcullis.Marker
+	cases := []struct {
+		name, in, want string
+	}{
+		{"visa_then_cvv", "4111 1111 1111 1111 123", marker + " 123"},
+		{"mastercard_then_expiry_date", "5555555555554444 12/27", marker + " 12/27"},
+		{"mastercard_2_series_then_cvv", "2223 0031 2200 3222 123", marker + " 123"},
+		{"amex_then_expiry_date", "378282246310005 12/27", marker + " 12/27"},
+		{"diners_then_cvv", "3056 9309 0259 04 123", marker + " 123"},
+		{"discover_then_cvv", "6500 0000 0000 0002 123", marker + " 123"},
+		{"then_next_line_count", "4111 1111 1111 1111\n7 items", marker + "\n7 items"},
+		{"wrapped", "card: 4111 1111 1111\n1111\nnext line", "card: " + marker + "\nnext line"},
+		{"wrapped_crlf", "card: 4111 1111 1111\r\n1111\r\nnext line", "card: " + marker + "\r\nnext line"},
+		{"adjacent_columns", "4111 1111 1111 1111\t5555 5555 5555 4444", marker + "\t" + marker},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.want, portcullis.Redact(tc.in))
+		})
+	}
+
+	for _, in := range []string{
+		"5555 5555 5555 04 000", // 14 digits pass Luhn, Mastercard has 16.
+		"4111111111111111x",     // runs on into a longer word.
+		"x4111111111111111",     // starts inside a word.
+	} {
+		assert.Equalf(t, in, portcullis.Redact(in), "not a card number, must pass through: %q", in)
+	}
+}
+
 func TestHerokuLegacyAPIKeyMatchesAtStart(t *testing.T) {
 	t.Parallel()
 
