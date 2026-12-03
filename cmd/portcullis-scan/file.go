@@ -99,14 +99,28 @@ func readIfScannable(path string, maxSize int64, scanBinary bool) ([]byte, error
 		r = io.LimitReader(f, maxSize+1)
 	}
 
-	// Sniff first 8 KiB for a NUL byte before committing to read
-	// the rest. On large binaries (git packs, archives, prebuilt
-	// executables) this avoids both the IO and the regex pass.
-	//
+	var data []byte
+	if scanBinary {
+		data, err = io.ReadAll(r)
+	} else {
+		data, err = readText(r, st.Size())
+	}
+	if err != nil {
+		return nil, err
+	}
+	if maxSize > 0 && int64(len(data)) > maxSize {
+		return nil, nil
+	}
+	return data, nil
+}
+
+// readText sniffs the first 8 KiB for a NUL byte before reading the
+// rest, so large binary files don't reach the regex pass.
+func readText(r io.Reader, sizeHint int64) ([]byte, error) {
 	// The buffer starts one byte past the stat size, enough to see a
 	// small file end where it should, and only widens to the full
 	// window if there turns out to be more.
-	data := make([]byte, min(st.Size(), binarySniffSize-1)+1)
+	data := make([]byte, min(sizeHint, binarySniffSize-1)+1)
 	n, err := io.ReadFull(r, data)
 	if err == nil && n < binarySniffSize {
 		data = append(data, make([]byte, binarySniffSize-n)...)
@@ -119,7 +133,7 @@ func readIfScannable(path string, maxSize int64, scanBinary bool) ([]byte, error
 		return nil, err
 	}
 	data = data[:n]
-	if !scanBinary && bytes.IndexByte(data, 0) >= 0 {
+	if bytes.IndexByte(data, 0) >= 0 {
 		return nil, nil
 	}
 	if !atEOF {
@@ -128,9 +142,6 @@ func readIfScannable(path string, maxSize int64, scanBinary bool) ([]byte, error
 			return nil, err
 		}
 		data = append(data, rest...)
-	}
-	if maxSize > 0 && int64(len(data)) > maxSize {
-		return nil, nil
 	}
 	return data, nil
 }

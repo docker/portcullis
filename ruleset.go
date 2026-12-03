@@ -8,11 +8,24 @@ import (
 
 // compiledMatch is what [compiledRule.compile] yields: the rule's
 // regex, the index of its `secret` subgroup (-1 without one) and its
-// optional validator.
+// optional extent and validator.
 type compiledMatch struct {
 	re        *regexp.Regexp
 	secretIdx int
+	extent    func(string) int
 	validator func(string) bool
+}
+
+// span returns the [start, end) byte offsets of the secret that m, a
+// match of the rule's regex in text, stands for: those [redactSpan]
+// gives, unless the rule has an extent to tell where the secret ends.
+// The span is empty when there is no secret.
+func (c *compiledMatch) span(text string, m []int) (start, end int) {
+	start, end = redactSpan(m, c.secretIdx)
+	if c.extent != nil {
+		end = start + c.extent(text[start:])
+	}
+	return start, end
 }
 
 // accepts reports whether value, a span matched by the rule's regex,
@@ -115,7 +128,7 @@ var compiledRuleSet = sync.OnceValue(func() *ruleSet {
 			bits.set(kwIdx[strings.ToLower(k)])
 		}
 		expr := r.expression // bind for the closure below
-		validator := r.validator
+		extent, validator := r.extent, r.validator
 		rules[i] = compiledRule{
 			kwBits:        bits,
 			caseSensitive: r.caseSensitive,
@@ -123,7 +136,7 @@ var compiledRuleSet = sync.OnceValue(func() *ruleSet {
 			shape:         r.shape,
 			compile: sync.OnceValue(func() compiledMatch {
 				re := regexp.MustCompile(expr)
-				return compiledMatch{re: re, secretIdx: re.SubexpIndex("secret"), validator: validator}
+				return compiledMatch{re: re, secretIdx: re.SubexpIndex("secret"), extent: extent, validator: validator}
 			}),
 		}
 	}
