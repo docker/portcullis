@@ -38,12 +38,9 @@ func scanFile(path, root string, maxSize int64, scanBinary bool, out io.Writer) 
 // line per match, all in one allocation). It returns nil if there
 // are no matches or the file was skipped.
 func scanFileBytes(path, root string, maxSize int64, scanBinary bool) ([]byte, error) {
-	data, ok, err := readIfScannable(path, maxSize, scanBinary)
-	if err != nil {
+	data, err := readIfScannable(path, maxSize, scanBinary)
+	if err != nil || data == nil {
 		return nil, err
-	}
-	if !ok {
-		return nil, nil
 	}
 	matches := portcullis.FindBytes(data)
 	if len(matches) == 0 {
@@ -76,20 +73,21 @@ func scanFileBytes(path, root string, maxSize int64, scanBinary bool) ([]byte, e
 // detection is the standard heuristic: read the first 8 KiB and
 // look for a NUL byte. Aborting the read at that point — instead of
 // scanning a whole git packfile or compiled binary through every
-// regex — is the dominant speed-up on real-world trees.
-func readIfScannable(path string, maxSize int64, scanBinary bool) (data []byte, ok bool, err error) {
+// regex — is the dominant speed-up on real-world trees. A skipped
+// file returns nil data and no error.
+func readIfScannable(path string, maxSize int64, scanBinary bool) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	defer f.Close()
 
 	st, err := f.Stat()
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	if maxSize > 0 && st.Size() > maxSize {
-		return nil, false, nil
+		return nil, nil
 	}
 
 	// That size is only a hint: a pipe (`<(git diff)`, a FIFO) reports
@@ -108,7 +106,7 @@ func readIfScannable(path string, maxSize int64, scanBinary bool) (data []byte, 
 	// The buffer starts one byte past the stat size, enough to see a
 	// small file end where it should, and only widens to the full
 	// window if there turns out to be more.
-	data = make([]byte, min(st.Size(), binarySniffSize-1)+1)
+	data := make([]byte, min(st.Size(), binarySniffSize-1)+1)
 	n, err := io.ReadFull(r, data)
 	if err == nil && n < binarySniffSize {
 		data = append(data, make([]byte, binarySniffSize-n)...)
@@ -118,23 +116,23 @@ func readIfScannable(path string, maxSize int64, scanBinary bool) (data []byte, 
 	}
 	atEOF := errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 	if err != nil && !atEOF {
-		return nil, false, err
+		return nil, err
 	}
 	data = data[:n]
 	if !scanBinary && bytes.IndexByte(data, 0) >= 0 {
-		return nil, false, nil
+		return nil, nil
 	}
 	if !atEOF {
 		rest, err := io.ReadAll(r)
 		if err != nil {
-			return nil, false, err
+			return nil, err
 		}
 		data = append(data, rest...)
 	}
 	if maxSize > 0 && int64(len(data)) > maxSize {
-		return nil, false, nil
+		return nil, nil
 	}
-	return data, true, nil
+	return data, nil
 }
 
 var valueSanitizer = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ")
