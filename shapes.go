@@ -94,3 +94,7 @@ func isASCIIDigit(c byte) bool {
 func isASCIILetter(c byte) bool {
 	return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
 }
+
+func isASCIIAlnum(c byte) bool {
+	return isASCIIDigit(c) || isASCIILetter(c)
+}

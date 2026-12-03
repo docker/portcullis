@@ -34,6 +34,11 @@ type rule struct {
 	keywords      []string
 	caseSensitive bool
 	validator     func(string) bool
+	// extent is for a secret whose length the expression can't tell.
+	// The expression then only matches where the secret starts, and
+	// extent returns its length given the text from there on, 0 when
+	// there is no secret after all.
+	extent func(string) int
 	// shape is a cheap necessary condition for keywordless rules,
 	// which the AC pre-filter can't gate. When set, the rule's regex
 	// only runs on inputs where [scanShapes] finds that shape; it
@@ -1988,13 +1993,18 @@ func rules() []rule {
 			shape:      shapeCard,
 		},
 		{
-			// iban. Allow a space or tab between groups, but never a
-			// line break. Check the registered country length and mod-97
-			// checksum to avoid flagging arbitrary account-like strings.
+			// iban. An IBAN's length depends on its country, so an
+			// expression greedy enough for the longest one runs on into
+			// whatever follows a shorter one (the next field of a TSV
+			// row, the next word) and the checksum then rejects the lot.
+			// The expression only matches where an IBAN starts, its
+			// country code and check digits, and [ibanExtent] measures
+			// it from there.
 			// Both cases are spelled out rather than folded with `(?i)`,
 			// which would also let `ſ` and the Kelvin sign in as letters,
 			// past the ASCII ones [shapeIBAN] looks for.
-			expression: `(?P<secret>\b[A-Za-z]{2}\d{2}(?:[\t ]?[A-Za-z0-9]{4}){2,7}(?:[\t ]?[A-Za-z0-9]{1,3})?\b)`,
+			expression: `\b[A-Za-z]{2}\d{2}`,
+			extent:     ibanExtent,
 			validator:  validIBAN,
 			shape:      shapeIBAN,
 		},

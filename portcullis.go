@@ -70,7 +70,7 @@ func findMatches(text string) []Match {
 		}
 		compiled := r.compile()
 		for _, m := range compiled.re.FindAllStringSubmatchIndex(text, -1) {
-			s, e := redactSpan(m, compiled.secretIdx)
+			s, e := compiled.span(text, m)
 			if e <= s {
 				continue
 			}
@@ -144,22 +144,23 @@ func Contains(text string) bool {
 			continue
 		}
 		compiled := r.compile()
-		if compiled.validator == nil && markers == 0 {
+		unchecked := compiled.extent == nil && compiled.validator == nil
+		if unchecked && markers == 0 {
 			if compiled.re.MatchString(text) {
 				return true
 			}
 			continue
 		}
-		// A validator can reject any number of matches. Without one
-		// only markers are rejected, one match per marker at most, so
-		// the match after those settles it.
+		// An extent or a validator can reject any number of matches.
+		// Without them only markers are rejected, one match per marker
+		// at most, so the match after those settles it.
 		limit := -1
-		if compiled.validator == nil {
+		if unchecked {
 			limit = markers + 1
 		}
 		for _, m := range compiled.re.FindAllStringSubmatchIndex(text, limit) {
-			s, e := redactSpan(m, compiled.secretIdx)
-			if compiled.accepts(text[s:e]) {
+			s, e := compiled.span(text, m)
+			if e > s && compiled.accepts(text[s:e]) {
 				return true
 			}
 		}

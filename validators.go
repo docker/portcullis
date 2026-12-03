@@ -288,6 +288,38 @@ var ibanLengths = map[string]int{
 	"VA": 22, "VG": 24, "XK": 20, "YE": 30,
 }
 
+// ibanExtent returns the length of the IBAN that s starts with, 0 if
+// there is none. The country code gives its number of letters and
+// digits, which come in groups of four that a single space or tab may
+// separate. Not a line break, which would let a match run into the
+// next line. Whatever follows a separator after the last group is
+// left alone, but another word character right after it means s holds
+// something longer than an IBAN.
+func ibanExtent(s string) int {
+	if len(s) < 2 {
+		return 0
+	}
+	// Clearing bit 5 upper-cases an ASCII letter.
+	want, ok := ibanLengths[string([]byte{s[0] &^ 0x20, s[1] &^ 0x20})]
+	if !ok {
+		return 0
+	}
+	end := 0
+	for n := range want {
+		if n > 0 && n%4 == 0 && end < len(s) && (s[end] == ' ' || s[end] == '\t') {
+			end++
+		}
+		if end == len(s) || !isASCIIAlnum(s[end]) {
+			return 0
+		}
+		end++
+	}
+	if end < len(s) && (isASCIIAlnum(s[end]) || s[end] == '_') {
+		return 0
+	}
+	return end
+}
+
 // validIBAN accepts a value whose country code is a registered IBAN country,
 // whose length is the one that country defines, and whose mod-97 checksum
 // is 1.
