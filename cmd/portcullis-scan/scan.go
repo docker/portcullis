@@ -162,18 +162,13 @@ func scan(root string, maxSize int64, workers int, scanBinary bool, ignore *igno
 	if writeErr != nil {
 		return found, writeErr
 	}
-	return found, scanErr(walkErr, readErrs.Load())
-}
-
-// scanErr converts walk/read failures into the scan's return error.
-func scanErr(walkErr error, readErrs int64) error {
 	if walkErr != nil {
-		return walkErr
+		return found, walkErr
 	}
-	if readErrs > 0 {
-		return fmt.Errorf("%d file(s) could not be read", readErrs)
+	if count := readErrs.Load(); count > 0 {
+		return found, fmt.Errorf("%d file(s) could not be read", count)
 	}
-	return nil
+	return found, nil
 }
 
 // syncWriter serializes writes to an io.Writer shared by several
