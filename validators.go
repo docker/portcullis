@@ -349,10 +349,8 @@ var ibanLengths = map[string]int{
 
 // ibanExtent returns the length of the IBAN that s starts with, 0 if
 // there is none. The country code gives its number of letters and
-// digits, which come in groups of four that a single space or tab may
-// separate. Not a line break, which would let a match run into the
-// next line. Whatever follows a separator after the last group is
-// left alone, but another word character right after it means s holds
+// digits. Groups of four may be separated by a space, tab, or line
+// break. A word character immediately after the IBAN means s holds
 // something longer than an IBAN.
 func ibanExtent(s string) int {
 	if len(s) < 2 {
@@ -365,8 +363,15 @@ func ibanExtent(s string) int {
 	}
 	end := 0
 	for n := range want {
-		if n > 0 && n%4 == 0 && end < len(s) && (s[end] == ' ' || s[end] == '\t') {
-			end++
+		if n > 0 && n%4 == 0 && end < len(s) {
+			switch s[end] {
+			case ' ', '\t', '\n':
+				end++
+			case '\r':
+				if end+1 < len(s) && s[end+1] == '\n' {
+					end += 2
+				}
+			}
 		}
 		if end == len(s) || !isASCIIAlnum(s[end]) {
 			return 0
