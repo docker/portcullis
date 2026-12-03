@@ -37,8 +37,7 @@ func newIgnoreMatcher(patterns []string) (*ignoreMatcher, error) {
 		if p == "" {
 			continue
 		}
-		dirOnly := strings.HasSuffix(p, "/")
-		p = strings.TrimSuffix(p, "/")
+		p, dirOnly := strings.CutSuffix(p, "/")
 		// A leading "/" anchors a pattern even when it has no other
 		// separator: "/build" is the root's build, not every build
 		// in the tree.
