@@ -44,7 +44,8 @@ func referenceIBANAnchor(text string) bool {
 // referenceShapes spells out each shape on its own, one pass per
 // shape, as the definition [scanShapes] has to agree with.
 func referenceShapes(text string) (found shapes) {
-	if referenceSeparatedDigitRun(text, 13, true) {
+	// A CRLF separates the digits of a card the way a lone LF does.
+	if referenceSeparatedDigitRun(strings.ReplaceAll(text, "\r\n", "\n"), 13, true) {
 		found |= shapeCard
 	}
 	if referenceSeparatedDigitRun(text, 9, false) {
@@ -62,6 +63,7 @@ func FuzzScanShapes(f *testing.F) {
 		"1\t2\n3\r4\v5\f6-7 8 9", "1  234567890123", "é１２3\xff456789",
 		"12345678", "123456789012", "1234567890123",
 		"1234- 567890123", "1234\t\n567890123", "12345678-", "123456789012\t",
+		"1234\r\n567890123", "1234\r\r\n567890123", "123456789012\r\n",
 		"GB82", "B82", "GB8", "G8B2", "12GB82", "1 GB82", "1234\tGB82 WEST",
 		"123 45\t6789", "12345\t6789 12345", "DE89 3704 0044 0532 0130 00 123-45-6789",
 	} {
@@ -105,7 +107,7 @@ func TestShapesAreNecessaryForTheirRules(t *testing.T) {
 	rs := compiledRuleSet()
 	// Some letters and separators, `ſ`, which case-folds to an ASCII
 	// letter without being one, and mostly digits.
-	alphabet := []string{"A", "b", "Z", "ſ", "-", ".", " ", "\t", "\n"}
+	alphabet := []string{"A", "b", "Z", "ſ", "-", ".", " ", "\t", "\n", "\r\n"}
 	for d := '0'; d <= '9'; d++ {
 		alphabet = append(alphabet, string(d), string(d))
 	}
