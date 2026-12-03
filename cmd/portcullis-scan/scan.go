@@ -62,6 +62,10 @@ func scan(root string, maxSize int64, workers int, scanBinary bool, ignore *igno
 	// non-zero count fails the scan so a permission problem can't
 	// masquerade as a clean result.
 	var readErrs atomic.Int64
+	reportReadError := func(path string, err error) {
+		fmt.Fprintf(errOut, "portcullis-scan: %s: %v\n", path, err)
+		readErrs.Add(1)
+	}
 
 	var wg sync.WaitGroup
 	for range workers {
@@ -69,8 +73,7 @@ func scan(root string, maxSize int64, workers int, scanBinary bool, ignore *igno
 			for j := range jobs {
 				buf, err := scanFileBytes(j.path, root, maxSize, scanBinary)
 				if err != nil {
-					fmt.Fprintf(errOut, "portcullis-scan: %s: %v\n", j.path, err)
-					readErrs.Add(1)
+					reportReadError(j.path, err)
 				}
 				results <- result{seq: j.seq, buf: buf}
 			}
@@ -85,8 +88,7 @@ func scan(root string, maxSize int64, workers int, scanBinary bool, ignore *igno
 		seq := 0
 		walkErrCh <- filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
-				fmt.Fprintf(errOut, "portcullis-scan: %s: %v\n", path, err)
-				readErrs.Add(1)
+				reportReadError(path, err)
 				if d != nil && d.IsDir() {
 					return filepath.SkipDir
 				}
